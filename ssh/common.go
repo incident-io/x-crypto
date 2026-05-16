@@ -535,6 +535,18 @@ type Config struct {
 	// The allowed MAC algorithms. If unspecified then a sensible default is
 	// used. Unsupported values are silently ignored.
 	MACs []string
+
+	// ChannelWindowSize is the initial flow-control window (in bytes)
+	// advertised on each new channel. The window bounds per-channel
+	// throughput by `ChannelWindowSize / RTT`. If zero, 2 MiB is used.
+	// Values below 2*ChannelMaxPacket are raised to that minimum.
+	ChannelWindowSize uint32
+
+	// ChannelMaxPacket is the maximum size (in bytes) of a single
+	// channel data packet sent or accepted on each new channel. If
+	// zero, 32 KiB is used. Values below 32 KiB may be rejected by
+	// the peer; RFC 4254 requires support for at least that size.
+	ChannelMaxPacket uint32
 }
 
 // SetDefaults sets sensible values for unset fields in config. This is
@@ -590,6 +602,19 @@ func (c *Config) SetDefaults() {
 	} else if c.RekeyThreshold >= math.MaxInt64 {
 		// Avoid weirdness if somebody uses -1 as a threshold.
 		c.RekeyThreshold = math.MaxInt64
+	}
+
+	if c.ChannelMaxPacket == 0 {
+		c.ChannelMaxPacket = channelMaxPacket
+	}
+	if c.ChannelWindowSize == 0 {
+		c.ChannelWindowSize = channelWindowSize
+	}
+	// A window smaller than 2*ChannelMaxPacket cannot make progress:
+	// the window-adjust threshold in (*channel).adjustWindow fires
+	// only after half a window is consumed.
+	if c.ChannelWindowSize < 2*c.ChannelMaxPacket {
+		c.ChannelWindowSize = 2 * c.ChannelMaxPacket
 	}
 }
 
