@@ -167,6 +167,11 @@ type channel struct {
 	maxIncomingPayload uint32
 	maxRemotePayload   uint32
 
+	// myInitialWindow is the receive window we advertised at channel-open.
+	// Used as the upper bound when deciding whether to send a window-adjust
+	// message in adjustWindow.
+	myInitialWindow uint32
+
 	mux *mux
 
 	// decided is set to true if an accept or reject message has been sent
@@ -374,8 +379,8 @@ func (c *channel) adjustWindow(adj uint32) error {
 	// exceed the initial window setting, we don't worry about overflow.
 	c.myConsumed += adj
 	var sendAdj uint32
-	if (channelWindowSize-c.myWindow > 3*c.maxIncomingPayload) ||
-		(c.myWindow < channelWindowSize/2) {
+	if (c.myInitialWindow-c.myWindow > 3*c.maxIncomingPayload) ||
+		(c.myWindow < c.myInitialWindow/2) {
 		sendAdj = c.myConsumed
 		c.myConsumed = 0
 		c.myWindow += sendAdj
@@ -528,8 +533,9 @@ func (ch *channel) handlePacket(packet []byte) error {
 func (m *mux) newChannel(chanType string, direction channelDirection, extraData []byte) *channel {
 	ch := &channel{
 		remoteWin:          window{Cond: newCond()},
-		myWindow:           channelWindowSize,
-		maxIncomingPayload: channelMaxPacket,
+		myInitialWindow:    m.channelWindowSize,
+		myWindow:           m.channelWindowSize,
+		maxIncomingPayload: m.channelMaxPacket,
 		pending:            newBuffer(),
 		extPending:         newBuffer(),
 		direction:          direction,

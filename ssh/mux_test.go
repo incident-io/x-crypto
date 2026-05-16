@@ -18,8 +18,8 @@ import (
 func muxPair() (*mux, *mux) {
 	a, b := memPipe()
 
-	s := newMux(a)
-	c := newMux(b)
+	s := newMux(a, 0, 0)
+	c := newMux(b, 0, 0)
 
 	return s, c
 }
@@ -356,7 +356,7 @@ func TestMuxChannelRequest(t *testing.T) {
 
 func TestMuxUnknownChannelRequests(t *testing.T) {
 	clientPipe, serverPipe := memPipe()
-	client := newMux(clientPipe)
+	client := newMux(clientPipe, 0, 0)
 	defer serverPipe.Close()
 	defer client.Close()
 
@@ -454,7 +454,7 @@ func TestMuxUnknownChannelRequests(t *testing.T) {
 
 func TestMuxClosedChannel(t *testing.T) {
 	clientPipe, serverPipe := memPipe()
-	client := newMux(clientPipe)
+	client := newMux(clientPipe, 0, 0)
 	defer serverPipe.Close()
 	defer client.Close()
 
@@ -887,7 +887,7 @@ func TestDebug(t *testing.T) {
 
 func TestMuxUnexpectedGlobalResponsesDiscarded(t *testing.T) {
 	clientPipe, serverPipe := memPipe()
-	client := newMux(clientPipe)
+	client := newMux(clientPipe, 0, 0)
 	defer serverPipe.Close()
 	defer client.Close()
 
@@ -1028,7 +1028,7 @@ func TestMuxConcurrentGlobalRequests(t *testing.T) {
 
 func TestMuxGlobalResponseDroppedWhenIdle(t *testing.T) {
 	clientPipe, serverPipe := memPipe()
-	clientMux := newMux(clientPipe)
+	clientMux := newMux(clientPipe, 0, 0)
 	defer serverPipe.Close()
 	defer clientMux.Close()
 
@@ -1245,7 +1245,7 @@ func TestChannelUndecidedOutboundDropsTraffic(t *testing.T) {
 		}
 	}()
 
-	m := newMux(a)
+	m := newMux(a, 0, 0)
 	ch := m.newChannel("session", channelOutbound, nil)
 	if ch.decided {
 		t.Fatal("freshly opened outbound channel should not be decided")
@@ -1336,7 +1336,7 @@ func TestChannelRejectedInboundDropsTraffic(t *testing.T) {
 		}
 	}()
 
-	m := newMux(a)
+	m := newMux(a, 0, 0)
 	ch := m.newChannel("session", channelInbound, nil)
 	ch.remoteId = 42
 
@@ -1415,7 +1415,7 @@ func TestChannelCloseIdempotent(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 
-	m := newMux(a)
+	m := newMux(a, 0, 0)
 	ch := m.newChannel("session", channelOutbound, nil)
 
 	ch.close()
@@ -1427,7 +1427,7 @@ func TestNewChannelFullyInitializedWhenPublished(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 
-	m := newMux(a)
+	m := newMux(a, 0, 0)
 
 	const channels = 100
 	stop := make(chan struct{})
@@ -1697,5 +1697,25 @@ closed:
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("SendRequest spinloop on closed globalResponses")
+	}
+}
+
+func TestMuxNewChannelUsesConfiguredWindow(t *testing.T) {
+	const (
+		wantWindow uint32 = 4 << 20
+		wantPacket uint32 = 1 << 15
+	)
+	a, b := memPipe()
+	defer a.Close()
+	defer b.Close()
+	m := newMux(a, wantWindow, wantPacket)
+	defer m.Close()
+
+	ch := m.newChannel("session", channelOutbound, nil)
+	if ch.myWindow != wantWindow {
+		t.Errorf("ch.myWindow = %d, want %d", ch.myWindow, wantWindow)
+	}
+	if ch.myInitialWindow != wantWindow {
+		t.Errorf("ch.myInitialWindow = %d, want %d", ch.myInitialWindow, wantWindow)
 	}
 }

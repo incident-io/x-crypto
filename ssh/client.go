@@ -84,7 +84,7 @@ func NewClientConn(c net.Conn, addr string, config *ClientConfig) (Conn, <-chan 
 		c.Close()
 		return nil, nil, nil, fmt.Errorf("ssh: handshake failed: %w", err)
 	}
-	conn.mux = newMux(conn.transport)
+	conn.mux = newMux(conn.transport, fullConf.ChannelWindowSize, fullConf.ChannelMaxPacket)
 	return conn, conn.mux.incomingChannels, conn.mux.incomingRequests, nil
 }
 
@@ -110,7 +110,7 @@ func NewControlClientConn(c net.Conn) (Conn, <-chan NewChannel, <-chan *Request,
 	if conn.transport, err = handshakeControlProxy(c); err != nil {
 		return nil, nil, nil, fmt.Errorf("ssh: control proxy handshake failed: %w", err)
 	}
-	conn.mux = newMux(conn.transport)
+	conn.mux = newMux(conn.transport, 0, 0)
 	return conn, conn.mux.incomingChannels, conn.mux.incomingRequests, nil
 }
 

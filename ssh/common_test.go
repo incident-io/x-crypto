@@ -194,3 +194,43 @@ func TestKeyFormatAlgorithms(t *testing.T) {
 
 	}
 }
+
+func TestConfigSetDefaultsChannelWindow(t *testing.T) {
+	tests := []struct {
+		name          string
+		in            Config
+		wantWindow    uint32
+		wantMaxPacket uint32
+	}{
+		{
+			name:          "zero values use package defaults",
+			in:            Config{},
+			wantWindow:    channelWindowSize,
+			wantMaxPacket: channelMaxPacket,
+		},
+		{
+			name:          "non-zero values are preserved",
+			in:            Config{ChannelWindowSize: 8 << 20, ChannelMaxPacket: 1 << 16},
+			wantWindow:    8 << 20,
+			wantMaxPacket: 1 << 16,
+		},
+		{
+			name:          "window below 2*MaxPacket is raised to that minimum",
+			in:            Config{ChannelWindowSize: 1024, ChannelMaxPacket: channelMaxPacket},
+			wantWindow:    2 * channelMaxPacket,
+			wantMaxPacket: channelMaxPacket,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := tt.in
+			c.SetDefaults()
+			if c.ChannelWindowSize != tt.wantWindow {
+				t.Errorf("ChannelWindowSize = %d, want %d", c.ChannelWindowSize, tt.wantWindow)
+			}
+			if c.ChannelMaxPacket != tt.wantMaxPacket {
+				t.Errorf("ChannelMaxPacket = %d, want %d", c.ChannelMaxPacket, tt.wantMaxPacket)
+			}
+		})
+	}
+}
