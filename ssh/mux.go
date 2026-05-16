@@ -98,6 +98,11 @@ type mux struct {
 
 	errCond *sync.Cond
 	err     error
+
+	// channelWindowSize is the initial flow-control window advertised on new channels.
+	channelWindowSize uint32
+	// channelMaxPacket is the max packet size advertised on new channels.
+	channelMaxPacket uint32
 }
 
 // When debugging, each new chanList instantiation has a different
@@ -114,13 +119,23 @@ func (m *mux) Wait() error {
 }
 
 // newMux returns a mux that runs over the given connection.
-func newMux(p packetConn) *mux {
+// windowSize and maxPacket are the per-channel flow-control parameters
+// applied to new channels; zero values use the package defaults.
+func newMux(p packetConn, windowSize, maxPacket uint32) *mux {
+	if windowSize == 0 {
+		windowSize = channelWindowSize
+	}
+	if maxPacket == 0 {
+		maxPacket = channelMaxPacket
+	}
 	m := &mux{
-		conn:             p,
-		incomingChannels: make(chan NewChannel, chanSize),
-		globalResponses:  make(chan interface{}, 1),
-		incomingRequests: make(chan *Request, chanSize),
-		errCond:          newCond(),
+		conn:              p,
+		incomingChannels:  make(chan NewChannel, chanSize),
+		globalResponses:   make(chan interface{}, 1),
+		incomingRequests:  make(chan *Request, chanSize),
+		errCond:           newCond(),
+		channelWindowSize: windowSize,
+		channelMaxPacket:  maxPacket,
 	}
 	if debugMux {
 		m.chanList.offset = atomic.AddUint32(&globalOff, 1)
@@ -340,7 +355,7 @@ func (m *mux) OpenChannel(chanType string, extra []byte) (Channel, <-chan *Reque
 func (m *mux) openChannel(chanType string, extra []byte) (*channel, error) {
 	ch := m.newChannel(chanType, channelOutbound, extra)
 
-	ch.maxIncomingPayload = channelMaxPacket
+	ch.maxIncomingPayload = m.channelMaxPacket
 
 	open := channelOpenMsg{
 		ChanType:         chanType,
