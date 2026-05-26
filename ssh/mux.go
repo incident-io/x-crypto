@@ -167,10 +167,20 @@ func (m *mux) SendRequest(name string, wantReply bool, payload []byte) (bool, []
 		// Drain any spurious responses that may have been buffered. This prevents
 		// a previously buffered unexpected response from being consumed instead
 		// of the actual response for this request.
+		//
+		// If the mux's read loop has already exited it will have closed
+		// globalResponses; in that case the receive case is always ready
+		// (returning the zero value), default is never selected, and the
+		// drain spins forever burning CPU. Check ok so we bail out cleanly —
+		// the blocking receive below would return io.EOF in this state, so
+		// surface the same error here.
 	drain:
 		for {
 			select {
-			case <-m.globalResponses:
+			case _, ok := <-m.globalResponses:
+				if !ok {
+					return false, nil, io.EOF
+				}
 			default:
 				break drain
 			}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"sync"
 	"testing"
+	"time"
 )
 
 func muxPair() (*mux, *mux) {
@@ -644,6 +645,47 @@ func TestMuxGlobalRequestUnblock(t *testing.T) {
 
 	if err != io.EOF {
 		t.Errorf("want EOF, got %v", io.EOF)
+	}
+}
+
+// TestMuxGlobalRequestAfterCloseDoesNotSpin guards the drain loop in
+// SendRequest against spinning when globalResponses has already been
+// closed by mux.loop on connection teardown.
+//
+// Without the closed-channel check, the receive case in the drain loop
+// is always ready (closed channel returns the zero value), default is
+// never selected, and the loop spins forever pinning a CPU core. The
+// test calls SendRequest after the mux's loop has exited and asserts
+// it returns io.EOF promptly rather than running off into a busy loop.
+func TestMuxGlobalRequestAfterCloseDoesNotSpin(t *testing.T) {
+	clientMux, serverMux := muxPair()
+	defer serverMux.Close()
+	defer clientMux.Close()
+
+	// Close the conn so both mux loops exit and close their respective
+	// globalResponses channels. The incomingRequests channel is also
+	// closed by loop on exit, so reading from it until !ok gives us a
+	// happens-before relationship with globalResponses being closed.
+	clientMux.conn.Close()
+	for {
+		if _, ok := <-clientMux.incomingRequests; !ok {
+			break
+		}
+	}
+
+	result := make(chan error, 1)
+	go func() {
+		_, _, err := clientMux.SendRequest("hello", true, nil)
+		result <- err
+	}()
+
+	select {
+	case err := <-result:
+		if err != io.EOF {
+			t.Errorf("want io.EOF, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SendRequest did not return after globalResponses was closed; drain loop is spinning")
 	}
 }
 
